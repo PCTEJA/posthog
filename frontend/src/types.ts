@@ -380,7 +380,7 @@ export enum AccessControlResourceType {
 }
 
 interface UserBaseType {
-    readonly type: UserTypeEnumApi
+    readonly type?: UserTypeEnumApi
     uuid: string
     distinct_id: string
     first_name: string
