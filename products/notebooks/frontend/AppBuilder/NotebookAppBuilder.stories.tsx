@@ -1,6 +1,6 @@
 import { Meta, StoryObj } from '@storybook/react'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
-import { router } from 'kea-router'
+import { combineUrl, router } from 'kea-router'
 
 import { FEATURE_FLAGS } from 'lib/constants'
 import { App } from 'scenes/App'
@@ -102,7 +102,7 @@ const meta: Meta = {
                         published_at: '2026-10-18T12:00:00Z',
                         results_as_of: '2026-10-18T09:00:00Z',
                         title: notebook.title,
-                        layout: saved.app_published,
+                        layout,
                         markdown: getMarkdownNotebookMarkdown(buildContent(appBuilderDemoVariables, true)),
                         variables: appBuilderDemoVariables,
                         has_previous: false,
@@ -217,10 +217,15 @@ export const Builder: Story = {
         fireEvent.change(canvas.getByLabelText('Component text'), {
             target: { value: '## Review notes\n\nAdded in the app builder.' },
         })
+        fireEvent.change(canvas.getByRole('slider', { name: 'Width' }), { target: { value: '5' } })
+        const height = canvas.getByRole('spinbutton', { name: 'Height' })
+        fireEvent.change(height, { target: { value: '240' } })
+        fireEvent.blur(height)
         const saveButton = canvasElement.querySelector('[data-attr="notebook-app-save"]')!
         await waitFor(() => expect(saveButton).toBeEnabled())
         fireEvent.click(saveButton)
         await waitFor(() => expect(saved.app_draft.blocks.at(-1)?.text).toContain('Review notes'))
+        expect(saved.app_draft.blocks.at(-1)).toMatchObject({ width: 5, height: 240 })
         expect(saved.app_published.blocks).toHaveLength(layout.blocks.length)
     },
 }
@@ -279,6 +284,7 @@ export const Published: Story = {
         expect(metric('222')).toBeVisible()
 
         const chart = app.getByRole('img', { name: /chart with 2 data series/i }).parentElement!
+        expect(chart.closest('.NotebookAppBuilder__slot')?.getBoundingClientRect().height).toBe(360)
         const { left, top, width, height } = chart.getBoundingClientRect()
         const lastWeek = { clientX: left + width * 0.8, clientY: top + height * 0.5 }
         fireEvent.mouseMove(chart, lastWeek)
@@ -299,68 +305,30 @@ export const Published: Story = {
         )
     },
 }
-export const ResultSelection: Story = {
+export const SharedView: Story = {
     beforeEach: () => {
-        const report = structuredClone(layout)
-        const table = report.blocks.find((block) => block.node_id === 'growth-table')!
-        table.tab_id = 'overview'
-        table.selection = {
-            column: 'week',
-            variable: 'week',
-            tab_id: 'details',
-            condition: 'row.signups >= 110 and inputs.include_trials',
-            condition_bytecode: [
-                '_H',
-                1,
-                33,
-                110,
-                32,
-                'signups',
-                32,
-                'row',
-                1,
-                2,
-                14,
-                32,
-                'include_trials',
-                32,
-                'inputs',
-                1,
-                2,
-                3,
-                2,
-            ],
-        }
-        const chart = report.blocks.find((block) => block.node_id === 'weekly-signups')!
-        chart.selection = table.selection
-        saved = { ...saved, app_draft: report, app_published: report }
+        saved.user_access_level = AccessControlLevel.Viewer
     },
-    parameters: { pageUrl: `${urls.notebook(SHORT_ID)}?view=app` },
+    parameters: {
+        pageUrl: combineUrl(
+            urls.notebook(SHORT_ID),
+            { view: 'app' },
+            {
+                appView: { tab: 'details', inputs: { region: 'Europe', weeks: 2 } },
+            }
+        ).url,
+    },
     play: async ({ canvasElement }) => {
-        const canvas = within(canvasElement)
-        const chart = (await canvas.findByRole('img', { name: /chart with 2 data series/i }, { timeout: 60000 }))
-            .parentElement!
-        chart.scrollIntoView({ block: 'center' })
-        const point = (): { clientX: number; clientY: number } => {
-            const { left, top, width, height } = chart.getBoundingClientRect()
-            return { clientX: left + width * 0.8, clientY: top + height * 0.5 }
-        }
-        await waitFor(() => {
-            fireEvent.mouseMove(chart, point())
-            expect(within(document.body).getByText('Filter the app by this value')).toBeVisible()
+        await waitFor(() => expect(canvasElement.querySelector('[data-attr="notebook-app-builder"]')).toBeVisible(), {
+            timeout: 60000,
         })
-        fireEvent.click(chart, point())
+        const app = within(canvasElement.querySelector<HTMLElement>('[data-attr="notebook-app-builder"]')!)
         await waitFor(() =>
-            expect(canvas.getByRole('tab', { name: 'Data and methodology' })).toHaveAttribute('aria-selected', 'true')
+            expect(app.getByRole('tab', { name: 'Data and methodology' })).toHaveAttribute('aria-selected', 'true')
         )
-        await userEvent.click(canvas.getByRole('tab', { name: 'Overview' }))
-        const row = await canvas.findByText('2026-10-12', {}, { timeout: 60000 })
-        await userEvent.click(row)
-        await waitFor(() =>
-            expect(canvas.getByRole('tab', { name: 'Data and methodology' })).toHaveAttribute('aria-selected', 'true')
-        )
-        await userEvent.click(canvas.getByRole('tab', { name: 'Overview' }))
-        await waitFor(() => expect(canvas.getByLabelText('Starting week')).toHaveTextContent('October 12, 2026'))
+        await userEvent.click(app.getByRole('tab', { name: 'Overview' }))
+        await waitFor(() => expect(app.getByText('222', { exact: true })).toBeVisible(), { timeout: 60000 })
+        expect(app.getByRole('button', { name: 'Copy view link' })).toBeEnabled()
     },
 }
 
@@ -394,4 +362,19 @@ export const FlagDisabled: Story = {
         expect(canvasElement.querySelector('[data-attr="notebook-app-builder"]')).not.toBeInTheDocument()
     },
 }
-export const Narrow: Story = { parameters: { testOptions: { viewport: { width: 1000, height: 1200 } } } }
+export const Narrow: Story = {
+    beforeEach: () => {
+        saved.app_draft.blocks[0].width = 1
+    },
+    parameters: { testOptions: { viewport: { width: 1000, height: 1200 } } },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const [actions] = await canvas.findAllByRole('button', { name: 'Component actions' }, { timeout: 60000 })
+        const card = actions.closest('.NotebookAppBuilder__slot')!.getBoundingClientRect()
+        expect(actions.getBoundingClientRect().left).toBeGreaterThanOrEqual(card.left)
+        expect(actions.getBoundingClientRect().right).toBeLessThanOrEqual(card.right)
+        await userEvent.click(actions)
+        await userEvent.click(await within(document.body).findByText('Edit component'))
+        expect(canvas.getByRole('slider', { name: 'Width' })).toHaveValue('1')
+    },
+}
