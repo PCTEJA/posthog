@@ -1094,7 +1094,7 @@ describe('RequestStateResolver MCP client contexts', () => {
 
     it.each([
         {
-            name: 'the count variant',
+            name: 'the experiment variant',
             flag: 'line-with-count',
             props: {},
             scopes: ['*'],
@@ -1102,23 +1102,23 @@ describe('RequestStateResolver MCP client contexts', () => {
             count: 3,
         },
         {
-            name: 'the line variant',
-            flag: 'line',
-            props: {},
-            scopes: ['*'],
-            tools: ['inbox-reports-list'],
-            count: undefined,
-        },
-        {
             name: 'a flag without variants',
             flag: true,
             props: {},
             scopes: ['*'],
             tools: ['inbox-reports-list'],
+            count: 3,
+        },
+        {
+            name: 'the control variant',
+            flag: 'control',
+            props: {},
+            scopes: ['*'],
+            tools: ['inbox-reports-list'],
             count: undefined,
         },
         {
-            name: 'the count variant without the list tool',
+            name: 'the experiment variant without the list tool',
             flag: 'line-with-count',
             props: {},
             scopes: ['*'],
@@ -1126,7 +1126,7 @@ describe('RequestStateResolver MCP client contexts', () => {
             count: undefined,
         },
         {
-            name: 'the count variant in a run that PostHog started',
+            name: 'the experiment variant in a run that PostHog started',
             flag: 'line-with-count',
             props: { mcpConsumer: 'posthog-code', taskOriginProduct: 'signal_report' },
             // Only a server-minted token makes the declared consumer count.
