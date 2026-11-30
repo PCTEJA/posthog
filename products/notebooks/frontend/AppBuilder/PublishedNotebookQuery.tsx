@@ -146,7 +146,7 @@ export function PublishedNotebookQuery({
               }
             : chartInputFilters
     return (
-        <div className="min-w-0">
+        <div className="NotebookAppBuilder__published-query min-w-0">
             <div className="flex min-h-0 flex-col overflow-auto" style={{ height }}>
                 <Query
                     key={key}
