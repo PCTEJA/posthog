@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,7 +13,13 @@ from parameterized import parameterized
 from posthog.errors import ClickHouseQueryTimeOut
 from posthog.hogql_queries.utils.event_usage import EVENT_USAGE_APP_SOURCE, PROPERTY_USAGE_APP_SOURCE
 from posthog.models.app_metrics2.sql import TRUNCATE_APP_METRICS2_TABLE_SQL
-from posthog.taxonomy.query_usage import fetch_query_usage, query_usage_windows
+from posthog.taxonomy.query_usage import (
+    QueryUsageOrdering,
+    UsedDefinition,
+    fetch_query_usage,
+    plan_usage_page,
+    query_usage_windows,
+)
 from posthog.test.fixtures import create_app_metric2
 
 
@@ -38,6 +45,47 @@ class TestQueryUsageWindows(SimpleTestCase):
         # The previous window crosses the end of daylight saving time in Los Angeles and still ends at the same
         # local time of day.
         assert windows.previous_end == now.astimezone(ZoneInfo(timezone)) - timedelta(days=30)
+
+
+USED = [
+    UsedDefinition(id=uuid.UUID(int=3), name="c", count=1),
+    UsedDefinition(id=uuid.UUID(int=2), name="b", count=5),
+    UsedDefinition(id=uuid.UUID(int=1), name="a", count=5),
+]
+# Three definitions with queries and three without match the filters.
+TOTAL = 6
+
+
+class TestPlanUsagePage(SimpleTestCase):
+    @parameterized.expand(
+        [
+            ("most_first_page_is_all_used", QueryUsageOrdering.MOST_QUERIED, 0, 2, ["a", "b"], 0, 0),
+            ("most_page_crosses_into_unused", QueryUsageOrdering.MOST_QUERIED, 2, 2, ["c"], 0, 1),
+            ("most_page_is_all_unused", QueryUsageOrdering.MOST_QUERIED, 4, 2, [], 1, 2),
+            ("most_page_past_the_end", QueryUsageOrdering.MOST_QUERIED, 6, 2, [], 3, 0),
+            ("least_first_page_is_all_unused", QueryUsageOrdering.LEAST_QUERIED, 0, 2, [], 0, 2),
+            ("least_page_crosses_into_used", QueryUsageOrdering.LEAST_QUERIED, 2, 2, ["c"], 2, 1),
+            ("least_last_page_is_all_used", QueryUsageOrdering.LEAST_QUERIED, 4, 2, ["a", "b"], 4, 0),
+            ("least_whole_list_in_one_page", QueryUsageOrdering.LEAST_QUERIED, 0, 10, ["c", "a", "b"], 0, 3),
+        ]
+    )
+    def test_splits_the_page_between_used_and_unused(
+        self,
+        _name: str,
+        ordering: QueryUsageOrdering,
+        offset: int,
+        limit: int,
+        expected_used: list[str],
+        expected_unused_offset: int,
+        expected_unused_limit: int,
+    ) -> None:
+        plan = plan_usage_page(ordering, USED, TOTAL, offset, limit)
+
+        assert [row.name for row in plan.used] == expected_used
+        assert plan.unused_limit == expected_unused_limit
+        if expected_unused_limit:
+            assert plan.unused_offset == expected_unused_offset
+        assert plan.unused_first == (ordering == QueryUsageOrdering.LEAST_QUERIED)
 
 
 class TestQueryUsageTimeout(SimpleTestCase):
@@ -84,13 +132,14 @@ class TestFetchQueryUsage(ClickhouseTestMixin, BaseTest):
         assert (signed_up.total, signed_up.previous_total) == (5, 5)
         assert (signed_up.daily[0].count, signed_up.daily[-1].count) == (2, 3)
         assert signed_up.daily[-1].date == now.date()
+        # Usage the day before the window shows that tracking covered all of it.
+        assert signed_up.tracked_since is None
         assert (usage["event:never"].total, usage["event:never"].previous_total) == (0, 0)
 
         property_usage = fetch_query_usage(
             self.team, PROPERTY_USAGE_APP_SOURCE, ["property:event:plan"], with_previous=True, now=now
         )
         assert property_usage is not None
-        assert (property_usage["property:event:plan"].total, property_usage["property:event:plan"].previous_total) == (
-            4,
-            None,
-        )
+        # Property usage starts today, so its counts cover only today.
+        plan = property_usage["property:event:plan"]
+        assert (plan.total, plan.previous_total, plan.tracked_since) == (4, None, now.date())
