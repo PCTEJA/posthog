@@ -14,10 +14,10 @@ import {
     MetricValue,
 } from '@posthog/quill-components/metric'
 
-export interface AnalyticsMetricCardProps extends Omit<
-    Extract<MetricProps, { series?: undefined }>,
-    'children' | 'series'
-> {
+// Omits from each branch of the union, so a card keeps the choice between `data` alone and `data` with `series`.
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+export type AnalyticsMetricCardProps = DistributiveOmit<MetricProps, 'children'> & {
     title: ReactNode
     /** Render the change pill beside the headline value instead of in the title row. */
     changeBesideValue?: boolean

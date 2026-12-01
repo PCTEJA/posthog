@@ -54,6 +54,7 @@ import {
 } from '~/types'
 
 import { getEventDefinitionIcon, getPropertyDefinitionIcon } from '../events/DefinitionHeader'
+import { DefinitionEventsCard } from './usage/DefinitionEventsCard'
 import { DefinitionQueriesCard } from './usage/DefinitionQueriesCard'
 import { DefinitionQueriesStat } from './usage/DefinitionQueriesStat'
 import { DefinitionSavedInsightsCard } from './usage/DefinitionSavedInsightsCard'
@@ -512,6 +513,7 @@ export function DefinitionView(rawProps: DefinitionLogicProps): JSX.Element {
                                 noun="event"
                                 cards={
                                     <>
+                                        <DefinitionEventsCard eventName={definition.name} />
                                         <DefinitionQueriesCard
                                             logicProps={{ definitionType: 'event', id: definition.id }}
                                         />
