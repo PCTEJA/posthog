@@ -53,6 +53,8 @@ export interface Filters {
     ordering?: string
     tags?: string[]
     verified?: boolean
+    /** Only events last seen more than 30 days ago. */
+    only_stale?: boolean
 }
 
 export interface BulkVerifiedResult extends EventDefinitionBulkUpdateVerifiedResponseApi {
@@ -72,6 +74,7 @@ const DEFAULT_FILTERS: Filters = {
     ordering: 'event',
     tags: undefined,
     verified: undefined,
+    only_stale: undefined,
 }
 
 // Event properties are untrusted input of any size, so the example is capped before the table renders it.
@@ -158,7 +161,7 @@ function toastBulkResult(doneLabel: string, updatedCount: number, skippedCount: 
 }
 
 function filtersFromSearchParams(searchParams: Record<string, any>): Filters {
-    const { event, event_type, ordering, tags, verified } = searchParams
+    const { event, event_type, ordering, tags, verified, only_stale } = searchParams
     return {
         ...DEFAULT_FILTERS,
         ...(event !== undefined && { event }),
@@ -166,6 +169,7 @@ function filtersFromSearchParams(searchParams: Record<string, any>): Filters {
         ...(ordering !== undefined && { ordering }),
         ...(parseTagsFilter(tags) !== undefined && { tags: parseTagsFilter(tags) }),
         ...(verified !== undefined && { verified: verified === 'true' || verified === true }),
+        ...((only_stale === 'true' || only_stale === true) && { only_stale: true }),
     }
 }
 
@@ -854,7 +858,9 @@ export const eventDefinitionsTableLogic = kea<eventDefinitionsTableLogicType>([
             (filters: Filters, showQueryUsage: boolean) => {
                 const params: Record<string, any> = {
                     search: filters.event,
-                    ordering: filters.ordering,
+                    // Sorting by query usage is part of the flagged column, so an old URL can't turn it on.
+                    ordering:
+                        !showQueryUsage && filters.ordering?.includes('query_usage') ? undefined : filters.ordering,
                     event_type: filters.event_type,
                 }
                 if (showQueryUsage) {
@@ -865,6 +871,9 @@ export const eventDefinitionsTableLogic = kea<eventDefinitionsTableLogicType>([
                 }
                 if (filters.verified !== undefined) {
                     params.verified = filters.verified
+                }
+                if (showQueryUsage && filters.only_stale) {
+                    params.only_stale = true
                 }
                 return params
             },
