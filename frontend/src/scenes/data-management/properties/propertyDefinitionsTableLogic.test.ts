@@ -104,6 +104,19 @@ describe('propertyDefinitionsTableLogic', () => {
             expect(requestUrls[0].includes('include=query_usage')).toBe(expected)
         })
 
+        it('sends the tag filter as a JSON list', async () => {
+            router.actions.push(urls.propertyDefinitions())
+            logic = propertyDefinitionsTableLogic({ key: '1', syncWithUrl: true })
+            logic.mount()
+            await jest.advanceTimersByTimeAsync(1000)
+            api.get.mockClear()
+
+            logic.actions.setFilters({ tags: ['billing'] }, false)
+            await jest.advanceTimersByTimeAsync(0)
+
+            expect(listRequests()).toEqual([[expect.stringContaining(`tags=${encodeURIComponent('["billing"]')}`)]])
+        })
+
         it.each<[string, Record<string, string>]>([
             ['a bare URL', {}],
             ['a search in the URL', { property: 'checkout' }],
